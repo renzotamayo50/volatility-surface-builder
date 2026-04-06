@@ -24,15 +24,17 @@ def main():
 
     csv_path = f"images/{symbol.lower()}_iv_surface_data.csv"
     html_path = f"images/{symbol.lower()}_iv_surface.html"
+    png_path = "images/iv_surface.png"
 
     df.to_csv(csv_path, index=False)
 
     fig = plot_iv_surface(df, symbol)
     fig.write_html(html_path)
-    fig.show()
+    fig.write_image(png_path)
 
     print(f"\nSaved dataset to: {csv_path}")
     print(f"Saved interactive chart to: {html_path}")
+    print(f"Saved image to: {png_path}")
 
 
 if __name__ == "__main__":
@@ -68,10 +70,17 @@ if __name__ == "__main__":
 
             fig = plot_iv_surface(df, symbol)
             fig.write_html(html_path)
-            fig.show()
 
             print(f"\nSaved dataset to: {csv_path}")
             print(f"Saved interactive chart to: {html_path}")
+
+            try:
+                fig.write_image("images/iv_surface.png")
+                print("Saved image to: images/iv_surface.png")
+            except Exception as e:
+                print(f"PNG export failed: {e}")
+
+            fig.show()
 
         except Exception as e:
             print(f"\nError: {e}")
