@@ -2,16 +2,17 @@
 
 A modular Python project that builds an implied volatility surface from live equity options data.
 
-The script pulls option chain data from Yahoo Finance using `yfinance`, computes implied volatility for each strike and expiration by numerically inverting the Black-Scholes model, and visualizes the result as an interactive 3D surface using Plotly.
+This project pulls option chain data from Yahoo Finance using `yfinance`, computes implied volatility for each strike and expiration by numerically inverting the Black-Scholes model, and visualizes the result as a 3D volatility surface with Plotly.
 
 ## Features
 
-- Pulls live option chain data across multiple expirations
+- Pulls live options chain data across multiple expirations
 - Uses bid and ask quotes to estimate contract mid-prices
 - Computes implied volatility with Black-Scholes inversion
 - Filters invalid and low-quality option observations
 - Exports processed data to CSV
 - Generates an interactive 3D implied volatility surface
+- Saves a PNG image of the surface for GitHub preview
 
 ## Tech Stack
 
@@ -21,6 +22,7 @@ The script pulls option chain data from Yahoo Finance using `yfinance`, computes
 - numpy
 - scipy
 - plotly
+- kaleido
 
 ## Project Structure
 
@@ -38,4 +40,4 @@ volatility-surface-builder/
 └── images/
     ├── aapl_iv_surface.html
     ├── aapl_iv_surface_data.csv
-    └── iv_surface.png
+    └── aapl_iv_surface.png

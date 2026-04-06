@@ -1,129 +1,96 @@
+from datetime import datetime
+
 import numpy as np
 import pandas as pd
 import yfinance as yf
+
 from implied_vol import implied_volatility_call
 
-RISK_FREE_RATE = 0.04
-MIN_STRIKE_PCT = 0.70
-MAX_STRIKE_PCT = 1.30
-MAX_EXPIRIES = 8
 
-
-def get_spot_price(ticker_obj):
-    history = ticker_obj.history(period="5d")
-    if history.empty:
-        raise ValueError("Could not retrieve price history for the underlying.")
-    return float(history["Close"].dropna().iloc[-1])
-
-
-def build_iv_dataset(symbol, risk_free_rate=RISK_FREE_RATE, max_expiries=MAX_EXPIRIES):
+def build_iv_dataset(symbol, risk_free_rate=0.04, max_expiries=8):
     """
-    Pull option chains across expiries and compute implied volatilities.
+    Download options data from Yahoo Finance, compute implied volatility
+    for call options, and return a clean DataFrame.
     """
+
     ticker = yf.Ticker(symbol)
-    spot_price = get_spot_price(ticker)
+    spot_price = ticker.history(period="1d")["Close"].iloc[-1]
 
-    expiries = list(ticker.options)
-    if not expiries:
-        raise ValueError(f"No option expiries found for {symbol}.")
+    expirations = ticker.options[:max_expiries]
 
-    expiries = expiries[:max_expiries]
-    today = pd.Timestamp.now().normalize()
+    rows = []
+    today = pd.Timestamp.today(tz=None).normalize()
 
-    all_frames = []
-
-    print(f"\nUnderlying: {symbol}")
-    print(f"Spot price: {spot_price:.2f}")
-    print(f"Expiries used: {len(expiries)}\n")
-
-    for expiry in expiries:
+    for expiry in expirations:
         print(f"Processing expiry: {expiry}")
 
         try:
-            chain = ticker.option_chain(expiry)
-            calls = chain.calls.copy()
+            option_chain = ticker.option_chain(expiry)
+            calls = option_chain.calls.copy()
+
+            if calls.empty:
+                continue
+
+            expiry_date = pd.to_datetime(expiry)
+            time_to_expiry = max((expiry_date - today).days / 365.0, 1 / 365)
+
+            calls["mid_price"] = (calls["bid"] + calls["ask"]) / 2
+
+            calls = calls.replace([np.inf, -np.inf], np.nan)
+            calls = calls.dropna(subset=["strike", "bid", "ask", "mid_price"])
+
+            calls = calls[calls["mid_price"] > 0]
+            calls = calls[calls["strike"] > 0]
+
+            if calls.empty:
+                continue
+
+            calls["time_to_expiry"] = time_to_expiry
+            calls["expiration"] = expiry_date.date()
+
+            calls["implied_vol"] = calls.apply(
+                lambda row: implied_volatility_call(
+                    market_price=row["mid_price"],
+                    spot_price=spot_price,
+                    strike_price=row["strike"],
+                    time_to_expiry=time_to_expiry,
+                    risk_free_rate=risk_free_rate
+                ),
+                axis=1
+            )
+
+            calls = calls.dropna(subset=["implied_vol"])
+            calls = calls[calls["implied_vol"] > 0]
+            calls = calls[calls["implied_vol"] < 5]
+
+            if calls.empty:
+                continue
+
+            rows.append(
+                calls[
+                    [
+                        "expiration",
+                        "time_to_expiry",
+                        "strike",
+                        "mid_price",
+                        "bid",
+                        "ask",
+                        "lastPrice",
+                        "volume",
+                        "openInterest",
+                        "implied_vol",
+                    ]
+                ]
+            )
+
         except Exception as e:
-            print(f"Skipping {expiry} due to error: {e}")
-            continue
+            print(f"Skipping expiry {expiry} due to error: {e}")
 
-        if calls.empty:
-            print("  No call data found.")
-            continue
+    if not rows:
+        raise ValueError("No valid implied volatility data was generated.")
 
-        expiration_date = pd.Timestamp(expiry)
-        T = (expiration_date - today).days / 365.0
+    df = pd.concat(rows, ignore_index=True)
 
-        if T <= 0:
-            print("  Non-positive time to expiry. Skipping.")
-            continue
-
-        calls = calls[
-            (calls["strike"] >= spot_price * MIN_STRIKE_PCT) &
-            (calls["strike"] <= spot_price * MAX_STRIKE_PCT)
-        ].copy()
-
-        if calls.empty:
-            print("  No strikes left after filtering.")
-            continue
-
-        calls["mid_price"] = np.where(
-            (calls["bid"] > 0) & (calls["ask"] > 0),
-            (calls["bid"] + calls["ask"]) / 2,
-            calls["lastPrice"]
-        )
-
-        if "volume" not in calls.columns:
-            calls["volume"] = 0
-
-        if "openInterest" not in calls.columns:
-            calls["openInterest"] = 0
-
-        calls = calls[
-            (calls["mid_price"] > 0) &
-            ((calls["volume"] > 0) | (calls["openInterest"] > 0))
-        ].copy()
-
-        if calls.empty:
-            print("  No liquid rows left after filtering.")
-            continue
-
-        calls["expiration"] = expiration_date
-        calls["time_to_expiry"] = T
-        calls["spot_price"] = spot_price
-
-        calls["implied_vol"] = calls.apply(
-            lambda row: implied_volatility_call(
-                market_price=row["mid_price"],
-                S=spot_price,
-                K=row["strike"],
-                T=T,
-                r=risk_free_rate
-            ),
-            axis=1
-        )
-
-        useful_cols = [
-            "expiration",
-            "time_to_expiry",
-            "strike",
-            "mid_price",
-            "bid",
-            "ask",
-            "lastPrice",
-            "volume",
-            "openInterest",
-            "implied_vol"
-        ]
-
-        all_frames.append(calls[useful_cols])
-
-    if not all_frames:
-        raise ValueError("No valid option data was collected.")
-
-    df = pd.concat(all_frames, ignore_index=True)
-
-    df = df.dropna(subset=["implied_vol"]).copy()
-    df = df[(df["implied_vol"] >= 0.01) & (df["implied_vol"] <= 3.00)].copy()
-    df = df.sort_values(["time_to_expiry", "strike"]).reset_index(drop=True)
+    df = df.sort_values(by=["time_to_expiry", "strike"]).reset_index(drop=True)
 
     return df

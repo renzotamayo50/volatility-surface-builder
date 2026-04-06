@@ -2,14 +2,24 @@ import numpy as np
 from scipy.stats import norm
 
 
-def black_scholes_call_price(S, K, T, r, sigma):
+def black_scholes_call_price(spot, strike, time_to_expiry, risk_free_rate, volatility):
     """
-    Price a European call option using the Black-Scholes formula.
+    Compute the Black-Scholes price of a European call option.
     """
-    if sigma <= 0 or T <= 0 or S <= 0 or K <= 0:
+
+    if spot <= 0 or strike <= 0 or time_to_expiry <= 0 or volatility <= 0:
         return np.nan
 
-    d1 = (np.log(S / K) + (r + 0.5 * sigma**2) * T) / (sigma * np.sqrt(T))
-    d2 = d1 - sigma * np.sqrt(T)
+    d1 = (
+        np.log(spot / strike)
+        + (risk_free_rate + 0.5 * volatility ** 2) * time_to_expiry
+    ) / (volatility * np.sqrt(time_to_expiry))
 
-    return S * norm.cdf(d1) - K * np.exp(-r * T) * norm.cdf(d2)
+    d2 = d1 - volatility * np.sqrt(time_to_expiry)
+
+    call_price = (
+        spot * norm.cdf(d1)
+        - strike * np.exp(-risk_free_rate * time_to_expiry) * norm.cdf(d2)
+    )
+
+    return call_price
